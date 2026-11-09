@@ -95,7 +95,13 @@
       { type: 'text', id: 'city', code: prefix + '.4', prompt: 'Which city or town do you travel in most?', optionalLabel: true, quiet: true }
     ] };
   }
-  var LIST_HELP = 'Write one thing per box, in the order they come to mind. Use as many or as few boxes as you like.';
+  // "List as many as you can" is the usual free-list instruction (Weller & Romney 1988); it asks for more
+  // items without suggesting any. Version 3.0 said "as many or as few as you like", which invited short lists.
+  var LIST_HELP = 'Write one thing per box, in the order they come to mind. List as many as you can.';
+  // A nonspecific prompt (Brewer 2002), shown once, below her own list, when she first
+  // presses Next on a non-empty list. It names no content, so it cannot suggest an answer; entries added
+  // after it are recorded as such (<list id>Unprompted = how many she had written before it).
+  var MORE_TEXT = 'Is there anything else? Take a moment in case something more comes to mind, and add it below. If not, press Next.';
 
   var formA = {
     id: 'A',
@@ -108,7 +114,7 @@
       { id: 'list', title: 'Choosing a road', note: 'After this page the survey moves on to new questions, and you will not be able to come back to this page.', questions: [
         { type: 'single', id: 'changedAny', code: 'A2.1', prompt: 'In the last 12 months, was there a time when you chose a different road from the one you would usually take, or decided not to use a road, for a reason other than how long it takes or how far it is?', options: O.yesNoUnsure },
         { type: 'freelist', id: 'listAny', code: 'A2.2', nothingId: 'listAnyNothing', nothingLabel: 'Nothing about a road changes my choice',
-          prompt: 'List things about a road that can change whether you choose to use it.', help: LIST_HELP }
+          prompt: 'List things about a road that can change whether you choose to use it.', help: LIST_HELP, moreText: MORE_TEXT }
       ] },
       // Block 2 (A3): safety. Back is locked so Block 1 answers stay as first given (funnel order).
       // A3.1 has the same form as A2.1 with safety as the reason, so the two shares can be compared.
@@ -123,7 +129,7 @@
       ] },
       { id: 'safetyList', title: 'Roads and safety', questions: [
         { type: 'freelist', id: 'listSafety', code: 'A3.4', nothingId: 'listSafetyNothing', nothingLabel: 'Nothing about a road changes how safe it feels to me',
-          prompt: 'List things about a road that can make it feel more safe or less safe to you.', help: LIST_HELP }
+          prompt: 'List things about a road that can make it feel more safe or less safe to you.', help: LIST_HELP, moreText: MORE_TEXT }
       ] },
       travelPage('A4'),
       { id: 'debrief', title: 'One last question', questions: [

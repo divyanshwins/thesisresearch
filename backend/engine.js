@@ -35,7 +35,7 @@ var Engine = (function () {
     area: ['dense_city', 'residential', 'campus', 'commercial', 'periurban', 'rural', 'varies'],
     timeOfDay: ['day', 'dawn_dusk', 'dark', 'dont_remember']
   };
-  var LIMITS = { short: 200, long: 2000, listItems: 10, pages: 40, email: 254, name: 100 };
+  var LIMITS = { short: 200, long: 2000, listItems: 15, pages: 40, email: 254, name: 100 };
   // Something@domain.tld with no spaces and no empty domain part. 254 characters is the longest address
   // that can be delivered (RFC 5321). The forms check the same pattern (docs/assets/survey.js).
   var EMAIL_RE = /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$/;
@@ -669,6 +669,11 @@ var Engine = (function () {
     if (!Array.isArray(v)) return [];
     return v.slice(0, LIMITS.listItems).map(function (x) { return str(x, LIMITS.short); }).filter(function (x) { return x.length > 0; });
   }
+  /** How many entries she had written before the "anything else?" prompt: a whole number up to the list's length, or null (not asked; versions before A-3.1). */
+  function unprompted(v, len) {
+    if (typeof v !== 'number' || !isFinite(v) || v < 0 || Math.floor(v) !== v || !len) return null;
+    return Math.min(v, len);
+  }
   function pageTimes(v) {
     var out = {};
     if (!v || typeof v !== 'object') return out;
@@ -734,6 +739,7 @@ var Engine = (function () {
     x.changedAny = one(a.changedAny, OPTIONS.yesNoUnsure);
     x.listAny = list(a.listAny);
     x.listAnyNothing = a.listAnyNothing === true && x.listAny.length === 0;
+    x.listAnyUnprompted = unprompted(a.listAnyUnprompted, x.listAny.length);
     // Block 2 (A3): safety; the episode follow-ups are kept only after a yes
     x.changedSafety = one(a.changedSafety, OPTIONS.yesNoUnsure);
     var yesSafety = x.changedSafety === 'yes';
@@ -741,6 +747,7 @@ var Engine = (function () {
     x.timeSafety = yesSafety ? one(a.timeSafety, OPTIONS.timeOfDay) : null;
     x.listSafety = list(a.listSafety);
     x.listSafetyNothing = a.listSafetyNothing === true && x.listSafety.length === 0;
+    x.listSafetyUnprompted = unprompted(a.listSafetyUnprompted, x.listSafety.length);
     // A4 travel profile, asked after both blocks; A5 debriefing
     travelAnswers(a, x);
     x.unclear = str(a.unclear, LIMITS.long);
@@ -927,6 +934,33 @@ var Engine = (function () {
     var eligible = salSafety.codedRows.filter(function (r) { return r.scope !== 'other'; });
     salSafety.elbow = elbow(eligible.map(function (r) { return r.smithS; }));
 
+    // --- list length, and the "anything else?" prompt (form version A-3.1 on) ---
+    // Lengths are counted as written (before coding). <field>Unprompted is how many entries she had written
+    // before the prompt; it is null for responses from earlier versions and when the prompt was not shown.
+    function lengthStats(field) {
+      var withList = A.filter(function (r) { return r.answers[field].length > 0; });
+      var len = withList.map(function (r) { return r.answers[field].length; });
+      var asked = withList.filter(function (r) { return typeof r.answers[field + 'Unprompted'] === 'number'; });
+      var before = asked.map(function (r) { return r.answers[field + 'Unprompted']; });
+      var added = asked.map(function (r) { return r.answers[field].length - r.answers[field + 'Unprompted']; });
+      return { n: withList.length, meanLength: mean(len), medianLength: median(len),
+               nAsked: asked.length, meanBefore: mean(before), meanAdded: mean(added),
+               nAdded: added.filter(function (d) { return d > 0; }).length };
+    }
+    // Sensitivity: Smith's S from the entries written before the prompt only (whole lists from earlier versions),
+    // compared with the main order over the eligible parameters. The main analysis uses the whole list.
+    var beforePromptLists = A.map(function (r) {
+      var raw = r.answers.listSafety, b = r.answers.listSafetyUnprompted;
+      return cleanList(typeof b === 'number' ? raw.slice(0, b) : raw, codeOf1);
+    }).filter(function (l) { return l.length > 0; });
+    var salBefore = salience(beforePromptLists), sBefore = {};
+    salBefore.rows.forEach(function (row) { if (row.code) sBefore[row.code] = row.smithS; });
+    eligible.forEach(function (r) { r.smithSBeforePrompt = sBefore[r.code] || 0; });
+    var listLength = {
+      unprimed: lengthStats('listAny'), safety: lengthStats('listSafety'),
+      safetyBeforePrompt: { N: salBefore.N, spearman: spearman(eligible.map(function (r) { return r.smithS; }), eligible.map(function (r) { return r.smithSBeforePrompt; })) }
+    };
+
     // --- saturation on the safety list (codes only) ---
     var codeSets = safetyLists.map(function (x) {
       return x.list.filter(function (e) { return e.code; }).map(function (e) { return e.code; });
@@ -966,6 +1000,7 @@ var Engine = (function () {
       coding: { entries: entryList, coverage: coverage, alpha: alpha },
       salience: { safety: salSafety, unprimed: salUnprimed },
       saturation: sat,
+      listLength: listLength,
       speedFlagged: speedA.filter(function (s) { return s !== null && s > RSI_FLAG; }).length,
       texts: { storySafety: texts('storySafety'), unclear: texts('unclear') }
     };

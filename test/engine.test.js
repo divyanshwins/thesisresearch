@@ -241,6 +241,16 @@ test('validation of Form A: eligibility, email, branching and limits are enforce
   assert.equal(n.timeSafety, null); assert.equal(n.storySafety, '');
 });
 
+test('validation of Form A: the count before the "anything else?" prompt', () => {
+  const rec = (a) => E.validateA({ respondentId: uuid(1), answers: { ...baseAnswers, ...a } }, 0).record.answers;
+  assert.equal(rec({ listSafety: ['a', 'b', 'c'], listSafetyUnprompted: 2 }).listSafetyUnprompted, 2);
+  assert.equal(rec({ listSafety: ['a', 'b'], listSafetyUnprompted: 9 }).listSafetyUnprompted, 2, 'never more than the list');
+  assert.equal(rec({ listSafety: ['a', 'b'] }).listSafetyUnprompted, null, 'not asked (earlier versions)');
+  for (const bad of [-1, 1.5, '2', true, 'x', NaN]) assert.equal(rec({ listAny: ['a', 'b'], listAnyUnprompted: bad }).listAnyUnprompted, null, String(bad));
+  assert.equal(rec({ listAny: [], listAnyUnprompted: 0, listAnyNothing: true }).listAnyUnprompted, null, 'no list, no count');
+  assert.equal(E.validateA({ respondentId: uuid(1), answers: { ...baseAnswers, listAny: Array(20).fill('x') } }, 0).record.answers.listAny.length, 15);
+});
+
 test('validation of Form B: version, design, email and choices are checked', () => {
   const freeze = { designVersion: 2, sets: [[0, 1, 2, 3], [1, 2, 3, 4]], items: [] };
   const good = { respondentId: uuid(2), designVersion: 2, answers: { ...baseAnswers, unclearItems: 'all clear' },

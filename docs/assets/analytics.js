@@ -288,6 +288,8 @@
       ['Ticked “Nothing about a road changes how safe it feels” (A3.4)', String(pr.saidNothingSafety), '']
     ])], 'Wilson score intervals. A2.1 and A3.1 ask the same question, with any reason and with safety as the reason. A “safety parameter” is a code marked Safety in the codebook; the third row counts unprimed lists with at least one coded entry.'));
 
+    if (A.listLength) main.appendChild(listLengthPanel(A.listLength, eligible));
+
     var un = A.salience.unprimed;
     main.appendChild(panel('Salience in the unprimed list (A2.2)', [salienceTable(un.codedRows, null, false)], un.N + ' non-empty lists. For comparison only; Form B items come from A3.4.'));
     main.appendChild(h('div', { class: 'grid2 stack' }, [
@@ -297,6 +299,33 @@
     ]));
     main.appendChild(panel('Sample profile (A4)', profile(A.sample)));
   }
+  /** List length, and what the one-time "anything else?" prompt added (form version A-3.1 on). */
+  function listLengthPanel(L, eligible) {
+    function row(label, f) { return [label, f(L.unprimed), f(L.safety)]; }
+    var asked = function (s) { return s.nAsked ? s : null; };
+    var rows = [
+      row('Lists with at least one entry', function (s) { return String(s.n); }),
+      row('Entries per list: mean (median)', function (s) { return s.n ? num(s.meanLength, 1) + ' (' + num(s.medianLength, 1) + ')' : '–'; }),
+      row('Lists shown “anything else?”', function (s) { return String(s.nAsked); }),
+      row('Entries before the prompt: mean', function (s) { return asked(s) ? num(s.meanBefore, 1) : '–'; }),
+      row('Entries added after it: mean', function (s) { return asked(s) ? num(s.meanAdded, 1) : '–'; }),
+      row('Lists that gained at least one entry', function (s) { return asked(s) ? s.nAdded + ' of ' + s.nAsked : '–'; })
+    ];
+    var k = Math.min(S.k, eligible.length), same = '–';
+    if (k > 0 && L.safety.nAsked) {
+      var top = eligible.slice(0, k).map(function (r) { return r.code; });
+      var before = eligible.slice().sort(function (a, b) { return b.smithSBeforePrompt - a.smithSBeforePrompt; }).slice(0, k).map(function (r) { return r.code; });
+      same = top.filter(function (c) { return before.indexOf(c) >= 0; }).length + ' of ' + k;
+    }
+    var bp = L.safetyBeforePrompt;
+    var check = table(['Safety list (A3.4) without entries added after the prompt', 'Result'], [
+      ['Spearman ρ with the main order (eligible parameters)', L.safety.nAsked ? num(bp.spearman, 3) : 'Prompt not shown yet'],
+      ['Top ' + k + ' parameters that are the same', same]
+    ]);
+    return panel('List length and the “anything else?” prompt', [table(['', 'Unprimed list (A2.2)', 'Safety list (A3.4)'], rows), check],
+      'From form version A-3.1, a respondent who presses Next on a non-empty list is asked once whether there is anything else (a nonspecific prompt, Brewer 2002). Lengths are counted as written, before coding. The main analysis uses the whole list; the check below repeats Smith’s S with only the entries written before the prompt (whole lists from earlier versions).');
+  }
+
   function profile(sample) {
     return [h('div', { class: 'grid2' }, [
       h('div', {}, [h('h3', { text: 'Age' }), tallyTable(sample.age, 'age'), h('h3', { text: 'Alone or with others' }), tallyTable(sample.company, 'company')]),
@@ -669,8 +698,11 @@
   function duration(r) { var t = 0; Object.keys(r.pageTimes || {}).forEach(function (k) { t += r.pageTimes[k]; }); return Math.round(t / 1000); }
   var TRAVEL = ['modes', 'modesOther', 'company', 'area', 'city'];
   var IDENTITY = { email: true, name: true };
+  /** The count before the prompt, or empty when the prompt was not shown. */
+  function unp(v) { return typeof v === 'number' ? v : ''; }
   function pad(arr, n) { var a = (arr || []).slice(0, n); while (a.length < n) a.push(''); return a; }
-  function boxes(prefix) { return pad([], 10).map(function (_, i) { return prefix + '_' + (i + 1); }); }
+  var LIST_MAX = 15;   // the most entries a list can hold (Engine LIMITS.listItems)
+  function boxes(prefix) { return pad([], LIST_MAX).map(function (_, i) { return prefix + '_' + (i + 1); }); }
 
   /** One row per field: form, question code, field, wording and allowed values, built from questions.js. */
   function dataDictionary() {
@@ -682,6 +714,7 @@
           var vals = IDENTITY[q.id] ? 'kept apart, in respondents_by_email.csv only' : (q.options || []).map(function (o) { return o.v + ' = ' + o.label; }).join('; ');
           rows.push([form, q.code || '', q.id, q.type, p.id, q.prompt.replace(/\*\*/g, ''), vals]);
           if (q.nothingId) rows.push([form, q.code || '', q.nothingId, 'checkbox', p.id, q.nothingLabel, 'true / false']);
+          if (q.moreText) rows.push([form, q.code || '', q.id + 'Unprompted', 'number', p.id, 'Entries written before the prompt: ' + q.moreText, '0–' + LIST_MAX + '; empty if the prompt was not shown (form versions before A-3.1)']);
           (q.options || []).forEach(function (o) { if (o.other) rows.push([form, q.code || '', o.other, 'text', p.id, o.label + ': description', '']); });
         });
       });
@@ -720,23 +753,24 @@
         return [r.form, r.id, r.email, r.name, r.receivedAt, r.test, r.designVersion, p ? p.status : '', p ? p.flags : ''];
       }));
     var aHead = ['respondentId', 'receivedAt', 'formVersion', 'test', 'analysisStatus', 'sameDeviceRepeat', 'durationSec', 'age',
-      'changedAny'].concat(boxes('listAny'), ['listAnyNothing', 'changedSafety', 'storySafety', 'timeSafety'], boxes('listSafety'), ['listSafetyNothing'], TRAVEL, ['unclear']);
+      'changedAny'].concat(boxes('listAny'), ['listAnyNothing', 'listAnyUnprompted', 'changedSafety', 'storySafety', 'timeSafety'], boxes('listSafety'), ['listSafetyNothing', 'listSafetyUnprompted'], TRAVEL, ['unclear']);
     add('formA_respondents', 'Form A responses', aHead, d.formA.map(function (r) {
       var x = r.answers;
       return [r.id, r.receivedAt, r.formVersion, r.test, st(r), r.sameDeviceRepeat, duration(r), x.age, x.changedAny]
-        .concat(pad(x.listAny, 10), [x.listAnyNothing, x.changedSafety, x.storySafety, x.timeSafety], pad(x.listSafety, 10),
-          [x.listSafetyNothing], TRAVEL.map(function (k) { return x[k]; }), [x.unclear]);
+        .concat(pad(x.listAny, LIST_MAX), [x.listAnyNothing, unp(x.listAnyUnprompted), x.changedSafety, x.storySafety, x.timeSafety], pad(x.listSafety, LIST_MAX),
+          [x.listSafetyNothing, unp(x.listSafetyUnprompted)], TRAVEL.map(function (k) { return x[k]; }), [x.unclear]);
     }));
     var long = [];
     d.formA.forEach(function (r) {
       [['A2.2', 'listAny'], ['A3.4', 'listSafety']].forEach(function (l) {
+        var before = r.answers[l[1] + 'Unprompted'];
         (r.answers[l[1]] || []).forEach(function (e, i) {
           var k = norm(e), c1 = assign[1][k] || null, c2 = assign[2][k] || null;
-          long.push([r.id, r.test, st(r), l[0], i + 1, e, k, ids(c1), labels(c1), ids(c2), labels(c2)]);
+          long.push([r.id, r.test, st(r), l[0], i + 1, typeof before === 'number' ? i >= before : '', e, k, ids(c1), labels(c1), ids(c2), labels(c2)]);
         });
       });
     });
-    add('formA_freelists_long', 'Form A list entries', ['respondentId', 'test', 'analysisStatus', 'list', 'positionAsWritten', 'entry', 'normalisedKey', 'code1', 'code1Label', 'code2', 'code2Label'], long);
+    add('formA_freelists_long', 'Form A list entries', ['respondentId', 'test', 'analysisStatus', 'list', 'positionAsWritten', 'afterPrompt', 'entry', 'normalisedKey', 'code1', 'code1Label', 'code2', 'code2Label'], long);
     add('formB_respondents', 'Form B responses', ['respondentId', 'receivedAt', 'formVersion', 'test', 'designVersion', 'analysisStatus', 'sameDeviceRepeat', 'sameDeviceFormA', 'durationSec', 'age'].concat(TRAVEL, ['unclearItems', 'missingItems', 'setsSkipped']),
       d.formB.map(function (r) {
         var x = r.answers;

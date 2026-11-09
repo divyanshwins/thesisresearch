@@ -115,6 +115,7 @@ ol.boxes .box { counter-increment: box; display: flex; align-items: center; gap:
 ol.boxes .box::before { content: counter(box); width: 20px; text-align: right; color: var(--muted); font-size: 15px; font-variant-numeric: tabular-nums; flex: none; }
 .notice { border-radius: var(--radius-control); padding: 10px 12px; font-size: 15px; margin-top: 12px; }
 .notice.soft { background: var(--raised); color: var(--text); }
+ol.boxes .more-prompt .notice { margin: 4px 0; }
 .sheet > .notice.soft { margin: 0 0 20px; }
 .notice.error { background: transparent; color: var(--negative); padding: 4px 0; }
 .notice-test { background: var(--notice-bg); border: 1px solid var(--notice-border); color: var(--notice-text); border-radius: var(--radius-control); padding: 8px 12px; font-size: 13px; margin-bottom: 16px; }

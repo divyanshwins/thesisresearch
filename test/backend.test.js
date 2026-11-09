@@ -268,16 +268,41 @@ for (const kind of ['file', 'blob', 'github']) {
     const b = fresh(kind);
     const long = '"'.repeat(2500), short = '"'.repeat(250);     // quotes double in JSON, the worst ordinary case
     const answers = { ...elig, email: '"'.repeat(240) + '@example.org', name: '"'.repeat(100), changedAny: 'yes',
-      listAny: Array(12).fill(short), changedSafety: 'yes', storySafety: long, timeSafety: 'dark',
-      listSafety: Array(12).fill(short), city: short, modes: ['other'], modesOther: short, unclear: long };
+      listAny: Array(17).fill(short), listAnyUnprompted: 99, changedSafety: 'yes', storySafety: long, timeSafety: 'dark',
+      listSafety: Array(17).fill(short), listSafetyUnprompted: 3, city: short, modes: ['other'], modesOther: short, unclear: long };
     const pageTimes = Object.fromEntries(Array.from({ length: 50 }, (_, i) => ['page_' + i + '_xxxxxxxxxxxx', 86400000]));
     const body = JSON.stringify({ action: 'submitA', payload: { respondentId: uuid(1), pageTimes, answers } });
     assert.ok(body.length < 200000, 'the request fits the 200,000-character limit: ' + body.length);
     assert.equal((await b.postRaw(body)).ok, true);
     const rec = b.record('A', uuid(1));
     assert.equal(rec.email.length, 252, 'a long but valid address is kept whole');
-    assert.equal(rec.answers.listSafety.length, 10, 'at most ten list entries');
+    assert.equal(rec.answers.listSafety.length, 15, 'at most fifteen list entries');
+    assert.equal(rec.answers.listAnyUnprompted, 15, 'the count before the prompt is never more than the list');
+    assert.equal(rec.answers.listSafetyUnprompted, 3);
     assert.equal(rec.answers.storySafety.length, 2000);
+  });
+
+  t('list length and the "anything else?" prompt: counts, and the order without prompted entries', async () => {
+    const b = fresh(kind);
+    // two women answered after the prompt was added (A-3.1), one before it (no count)
+    await b.post({ action: 'submitA', payload: { respondentId: uuid(1), formVersion: 'A-3.1', answers: { ...elig, email: mail(1), listSafety: ['lights', 'people', 'shops'], listSafetyUnprompted: 1, listAny: ['shade'], listAnyUnprompted: 1 } } });
+    await b.post({ action: 'submitA', payload: { respondentId: uuid(2), formVersion: 'A-3.1', answers: { ...elig, email: mail(2), listSafety: ['people', 'lights'], listSafetyUnprompted: 2 } } });
+    await b.post({ action: 'submitA', payload: { respondentId: uuid(3), formVersion: 'A-3.0', answers: { ...elig, email: mail(3), listSafety: ['shops', 'lights'] } } });
+    const codes = [{ id: 'c_light', label: 'How well lit the road is', description: 'Lights', scope: 'safety' },
+      { id: 'c_people', label: 'How many people are around', description: 'People', scope: 'safety' },
+      { id: 'c_shops', label: 'How many shops face the road', description: 'Shops', scope: 'safety' }];
+    assert.equal((await b.post({ action: 'saveCodes', key: 'k', codes, assignments: [
+      { coder: 1, key: 'lights', code: 'c_light' }, { coder: 1, key: 'people', code: 'c_people' }, { coder: 1, key: 'shops', code: 'c_shops' }] })).ok, true);
+    const L = (await b.post({ action: 'results', key: 'k' })).formA.listLength;
+    assert.equal(L.safety.n, 3); assert.equal(L.safety.nAsked, 2);
+    assert.ok(Math.abs(L.safety.meanLength - 7 / 3) < 1e-12);
+    assert.equal(L.safety.meanBefore, 1.5); assert.equal(L.safety.meanAdded, 1); assert.equal(L.safety.nAdded, 1);
+    assert.equal(L.unprimed.n, 1); assert.equal(L.unprimed.nAdded, 0);
+    // before the prompt: [lights], [people, lights], [shops, lights] -> S: lights (1 + 0.5 + 0.5)/3, people 1/3, shops 1/3
+    assert.equal(L.safetyBeforePrompt.N, 3);
+    const rows = (await b.post({ action: 'results', key: 'k' })).formA.salience.safety.codedRows;
+    const byCode = Object.fromEntries(rows.map((r) => [r.code, r.smithSBeforePrompt]));
+    assert.ok(Math.abs(byCode.c_light - 2 / 3) < 1e-12 && Math.abs(byCode.c_people - 1 / 3) < 1e-12 && Math.abs(byCode.c_shops - 1 / 3) < 1e-12);
   });
 
   t('split entries: an entry coded with several codes, and deleting one of them', async () => {

@@ -42,7 +42,9 @@ The parameters come from the target population, not from an expert panel. That i
 | **Ordered options in their natural order.** Daytime, dawn or dusk, after dark, then "I don't remember". | A3.3 | Tourangeau, Couper & Conrad (2004) ◐ |
 | Both directions in the wording ("more safe or less safe"; "safe or unsafe") | A3.1, A3.4 | Krosnick & Presser (2010) ◻ |
 | **No forced answers.** Only consent, eligibility and the email address are required. An empty question gets one gentle reminder (a soft prompt). Forcing answers raises drop-out and lowers answer quality. | all | Décieux et al. (2015) ◐ |
-| **Answer boxes.** Five boxes are shown, and a new one opens when the last is filled, up to ten. The number of boxes cues how many answers are expected, so it is the same for everyone. Smith's S is normalised by list length. | A2.2, A3.4 | Keusch (2014) ◐ |
+| **Answer boxes.** Eight boxes are shown, and a new one opens when the last is filled, up to fifteen. The number of boxes cues how many answers are expected, so it is the same for everyone. Smith's S is normalised by list length. | A2.2, A3.4 | Keusch (2014) ◐ (ten small boxes drew more items than one large box) |
+| **"List as many as you can."** The instruction under both lists asks for more items without naming any. It replaced "Use as many or as few boxes as you like" (version A-3.0), which invited short lists. No minimum is set: a forced number invites filler and would change the list lengths Smith's S rests on. | A2.2, A3.4 | Weller & Romney (1988) ◻ |
+| **One nonspecific prompt.** The first time she presses Next on a non-empty list, the page stays, her list stays in view, and one line appears under it: "Is there anything else? Take a moment in case something more comes to mind, and add it below. If not, press Next." Three empty boxes follow. The prompt names no content (no examples, no categories), so it cannot suggest an answer; semantic cues would. It is shown once per list, identically for both lists, so the unprimed and safety lists stay comparable. The number of entries written before it is stored (`listAnyUnprompted`, `listSafetyUnprompted`). | A2.2, A3.4 | Brewer (2002) ◐ |
 | Respondent debriefing ("was any question unclear?") replaces a separate pre-test | A5.1, B5.1, B5.2 | Presser et al. (2004) ◻ |
 
 ### What was cut, and why (version 3)
@@ -53,7 +55,7 @@ The rule: a question stays only if a stated result of the study depends on it. E
 | "What did you do?" (asked twice, A2.3 and A3.3 in version 2) | It recorded the *response* to a road (another road, another mode, going with someone), not the *road features that caused it*. The research question is which features change the choice; the response is a different construct (coping strategy) that no later step used. The episode question already records that the choice changed. |
 | The Block 1 story (A2.2 in version 2) | It asked the same thing as the Block 2 story, which is kept: the study's focus is the safety episode, and the unprimed block needs only its list. |
 | "Matters differently after dark" (A3.6) | Form B has one criterion and no day/night split, so these answers could not change any result. Time of day is kept as one tap (A3.3), and lighting comes up in the lists in any case. |
-| "Anything else about a road…" (A3.7) | It repeated the free list it followed, which already asks for everything about a road, with up to ten boxes. |
+| "Anything else about a road…" (A3.7) | It repeated the free list it followed, which already asks for everything about a road, with up to ten boxes. (Not the same as the "anything else?" prompt added in A-3.1: that prompt adds entries to the same list, in order, and asks nothing new.) |
 | "How often do you travel?" (A4.2) | Screening already requires road use in the last 12 months, and no analysis is split by frequency. |
 | "Did you take part before?" (B4.6) | Replaced by matching email addresses with Form A, which does not rely on memory. |
 
@@ -128,6 +130,8 @@ The two episode questions and the two lists look alike on purpose: asking the sa
 For a respondent whose cleaned list has length L, an item at position R scores (L − R + 1) / L. Smith's S for an item is the sum of these scores over all lists, divided by N, the number of non-empty lists. Smith (1993); formula as quoted by Chaves et al. (2019).
 
 Respondents who ticked "Nothing…" or skipped the list are not counted in N; they are reported separately. Excluding them multiplies every S by the same factor, so the order is unaffected.
+
+**Entries added after the "anything else?" prompt** (A-3.1 on) stay in the list, after the entries written before it, so they get the lower positions they were recalled in. The main analysis uses the whole list. As a check, the analytics page repeats Smith's S with only the entries written before the prompt (whole lists from earlier versions) and reports Spearman's ρ with the main order and how many of the top K are the same. It also reports list length (mean, median), how many lists were shown the prompt, and how many entries it added. The count before the prompt is exact unless she deletes an earlier entry after the prompt; it is then at most one too high per deleted entry, and never more than the list's length.
 
 ### M3. Sutrop's cognitive salience index ◐
 CSI = F / (N × mP), where F is the frequency and mP the mean position. Sutrop (2001). It is reported next to S as a check; the two orders should agree.
@@ -324,6 +328,7 @@ The public address never opens results. There is no shared password to leak or g
 | Why no Delphi panel? | The parameters come from the target population through free listing, and are ranked by that population. No expert panel decides what matters to women. |
 | Was the wording pre-tested? | Not through cognitive interviews; the researcher chose not to run them. Respondent-debriefing questions are built into both forms (Presser et al. 2004). This is weaker than cognitive interviewing and should be stated as a limitation. |
 | Isn't the "unprimed" list primed by the consent? | No. Nothing before Block 2, the consent included, names safety or a threat (checked by a test). This rests on incomplete disclosure approved by the ethics committee, with a debrief. |
+| Did the "anything else?" prompt change the result? | Report the check on the analytics page: Smith's S without the entries added after the prompt, its Spearman ρ with the main order, and how many of the top K are the same. The prompt names no content and is the same for both lists. |
 | Was coding reliable? | Report Krippendorff's α if a second coder was used. If not, state it as a limitation. |
 | What about answers naming two things? | They are split into up to three codes, in the order written (M1). |
 | Is the sample representative? | No. It is a self-selected, non-probability sample of English-reading women online. Report the sample profile tables. |
@@ -359,6 +364,7 @@ The public address never opens results. There is no shared password to leak or g
 - Dyachenko, T., Reczek, R. W., & Allenby, G. M. (2014). Models of sequential evaluation in best-worst choice tasks. *Marketing Science*, 33(6), 828–848.
 - Finn, A., & Louviere, J. J. (1992). Determining the appropriate response to evidence of public concern: The case of food safety. *Journal of Public Policy & Marketing*, 11(2), 12–25.
 - Flanagan, J. C. (1954). The critical incident technique. *Psychological Bulletin*, 51(4), 327–358.
+- Brewer, D. D. (2002). Supplementary interviewing techniques to maximize output in free listing tasks. *Field Methods*, 14(1), 108–118. ◐ (abstract: nonspecific prompting and reading back the listed items substantially increase the number of items)
 - Guest, G., Namey, E., & Chen, M. (2020). A simple method to assess and report thematic saturation in qualitative research. *PLOS ONE*, 15(5), e0232076.
 - Hayes, A. F., & Krippendorff, K. (2007). Answering the call for a standard reliability measure for coding data. *Communication Methods and Measures*, 1(1), 77–89.
 - Huber, P. J. (1967). The behavior of maximum likelihood estimates under nonstandard conditions. *Proceedings of the Fifth Berkeley Symposium*, 1, 221–233.

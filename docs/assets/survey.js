@@ -62,9 +62,11 @@
     return ['researcher', 'institution', 'contact', 'supervisor', 'ethicsCommittee', 'ethicsRef', 'ethicsContact'].filter(function (k) { return !st[k]; });
   }
 
-  // Five boxes are shown and a new one opens when the last is filled, up to ten.
+  // Eight boxes are shown and a new one opens when the last is filled, up to fifteen (Engine LIMITS.listItems).
   // The box count is a cue to how many answers are expected (Keusch 2014); it is the same for every respondent.
-  var MIN_BOXES = 5, MAX_BOXES = 10;
+  var MIN_BOXES = 8, MAX_BOXES = 15;
+  // After the "anything else?" prompt, at least this many empty boxes follow her list.
+  var MORE_BOXES = 3;
   // The same pattern as Engine.EMAIL_RE on the server (test/forms.test.js checks they match).
   var EMAIL_RE = /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$/;
 
@@ -218,6 +220,7 @@
         if (q.help) box.appendChild(h('div', { class: 'help', text: q.help }));
         // an ordered list: the position of each entry is part of the data (Smith's salience)
         var listWrap = h('ol', { class: 'boxes' });
+        var prompted = q.moreText && typeof state.answers[q.id + 'Unprompted'] === 'number';
         box.appendChild(listWrap);
         var values = (state.answers[q.id] || []).slice();
         var inputs = [];
@@ -236,8 +239,15 @@
         }
         var filled = 0;
         values.forEach(function (v, i) { if (v && v.trim()) filled = i + 1; });
-        var startBoxes = Math.min(MAX_BOXES, Math.max(MIN_BOXES, filled + 1));
+        var startBoxes = Math.min(MAX_BOXES, Math.max(MIN_BOXES, filled + (prompted ? MORE_BOXES : 1)));
         for (var b = 0; b < startBoxes; b++) addBox(b);
+        // the "anything else?" prompt sits under the entries she wrote before it, above the empty boxes
+        if (prompted && !state.answers[q.nothingId]) {
+          var before = state.answers[q.id + 'Unprompted'];
+          var more = h('li', { class: 'more-prompt', role: 'status' }, [h('div', { class: 'notice soft', text: q.moreText })]);
+          listWrap.insertBefore(more, listWrap.children[Math.min(before, listWrap.children.length)] || null);
+          box._more = more;
+        }
         var nothing = h('input', { type: 'checkbox', checked: !!state.answers[q.nothingId] });
         function applyNothing() {
           inputs.forEach(function (inp) { inp.disabled = nothing.checked; if (nothing.checked) inp.value = ''; });
@@ -339,12 +349,45 @@
       }
       if (blocked) return;
       if (softNeeded) { softShownFor = state.pageIndex; return; }
+      if (!fromSkip && askForMore()) return;
       leavePage();
       var nxt = nextVisible(state.pageIndex);
       if (nxt === -1) { save(); submit(); return; }
       state.history.push(state.pageIndex);
       state.pageIndex = nxt;
       save(); renderPage();
+    }
+
+    /**
+     * The first Next on a page with a non-empty free list asks once "is there anything else?" (a nonspecific
+     * prompt) instead of moving on. Her list is closed up (empty boxes removed) and its length kept as
+     * <id>Unprompted, so entries written after the prompt can be told apart. Returns true if it asked.
+     */
+    function askForMore() {
+      var asked = null;
+      qBoxes.forEach(function (box) {
+        var q = box._q;
+        if (asked || !q || q.type !== 'freelist' || !q.moreText || state.answers[q.nothingId]) return;
+        if (typeof state.answers[q.id + 'Unprompted'] === 'number') return;
+        var items = (state.answers[q.id] || []).filter(function (x) { return x && x.trim(); });
+        if (!items.length || items.length >= MAX_BOXES) return;
+        state.answers[q.id] = items;
+        state.answers[q.id + 'Unprompted'] = items.length;
+        asked = q.id;
+      });
+      if (!asked) return false;
+      // the page's time keeps running across the redraw, and a soft reminder already shown is not repeated
+      leavePage();
+      var shown = softShownFor;
+      save(); renderPage();
+      softShownFor = shown;
+      qBoxes.forEach(function (box) {
+        if (!box._q || box._q.id !== asked || !box._more) return;
+        box._more.scrollIntoView({ block: 'center' });
+        var next = box._more.nextSibling && box._more.nextSibling.querySelector('input');
+        if (next) next.focus({ preventScroll: true });
+      });
+      return true;
     }
 
     function cleanAnswers() {
