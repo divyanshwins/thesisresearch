@@ -256,7 +256,8 @@
     var y = function (p) { return p.yes ? pct(p.yes.p, 0) : '–'; };
     main.appendChild(kpis([
       ['Respondents', String(A.n), [A.nTest ? plural(A.nTest, 'test response', 'test responses') + ' ' + testWord() : null,
-        A.nRepeat ? plural(A.nRepeat, 'repeat', 'repeats') + ' from the same email left out' : null].filter(Boolean).join('; ') || null],
+        A.nRepeat ? plural(A.nRepeat, 'repeat', 'repeats') + ' from the same email left out' : null,
+        A.nExcludedByHand ? A.nExcludedByHand + ' left out by you (Respondents tab)' : null].filter(Boolean).join('; ') || null],
       ['Changed road, non-distance reason', y(pr.changedRoadAnyReason), pr.changedRoadAnyReason.yes ? '95% CI ' + pct(pr.changedRoadAnyReason.yes.lo, 0) + '–' + pct(pr.changedRoadAnyReason.yes.hi, 0) + ', n = ' + pr.changedRoadAnyReason.n : 'A2.1'],
       ['Changed road because of safety', y(pr.changedRoadSafety), pr.changedRoadSafety.yes ? '95% CI ' + pct(pr.changedRoadSafety.yes.lo, 0) + '–' + pct(pr.changedRoadSafety.yes.hi, 0) + ', n = ' + pr.changedRoadSafety.n : 'A3.1'],
       ['Unprimed lists naming safety', pr.unprimedMentionsSafety.ci ? pct(pr.unprimedMentionsSafety.ci.p, 0) : '–', 'before safety was mentioned, n = ' + pr.unprimedMentionsSafety.n]
@@ -556,6 +557,7 @@
     main.appendChild(panel('Form A', [table(['Check', { text: 'Result', num: true }], [
       ['Test responses (' + testWord() + ')', String(A.nTest)],
       ['Repeat responses from the same email (left out; her first response is kept)', String(A.nRepeat)],
+      ['Left out by you on the Respondents tab, with a reason', String(A.nExcludedByHand || 0)],
       ['Relative speed index above 2, about twice the median pace (Leiner 2019)', String(A.speedFlagged)]
     ])], 'A woman’s first response is the one given before she had seen the safety questions, so a later one cannot count as unprimed. Speed index: per page, the sample median time ÷ the respondent’s time, each capped at 3, then averaged over the pages she saw. Reported only; Form A answers are free lists, so speed is not used to drop anyone.'));
     if (fb.open) {
@@ -563,6 +565,7 @@
         ['Test responses (' + testWord() + ')', String(fb.nTest)],
         ['Responses from earlier design versions (left out)', String(fb.nOtherVersions)],
         ['Repeat responses from the same email (left out; her first response is kept)', String(fb.nRepeat)],
+        ['Left out by you on the Respondents tab, with a reason', String(fb.nExcludedByHand || 0)],
         ['Same email as a Form A respondent (left out: Form B needs different women)', String(fb.nFormA)],
         ['Respondents who skipped every set', String(fb.n - fb.nAnswered)],
         ['Sets skipped', String(fb.nSkippedSets)],
@@ -590,10 +593,11 @@
     repeat: 'Repeat of an earlier response from this email, left out',
     formA: 'Also answered Form A, left out (Form B needs different women)',
     otherVersion: 'Earlier Form B version, left out',
-    closed: 'Form B is closed, so not in a ranking'
+    closed: 'Form B is closed, so not in a ranking',
+    excluded: 'Left out by you'
   };
   function statusText(r) {
-    var t = r.status === 'kept' && r.test ? 'Test, included for checking' : STATUS[r.status] || r.status;
+    var t = r.status === 'kept' && r.test ? 'Test, included for checking' : r.status === 'excluded' ? 'Left out by you: ' + (r.excludedReason || 'no reason given') : STATUS[r.status] || r.status;
     return t + (r.flags && r.flags.indexOf('speed') >= 0 ? '; flagged: fast (speed index above 2)' : '');
   }
   /** Field id -> "code wording" for one form, from the questions file (both forms share field ids, not codes). */
@@ -635,6 +639,23 @@
     return lines;
   }
 
+  /** Leave out / Put back for one response; nothing is deleted. */
+  function excludeButton(r) {
+    var out = r.status === 'excluded';
+    return h('button', { class: 'btn small ' + (out ? 'secondary' : 'danger'), type: 'button', text: out ? 'Put back' : 'Leave out', onclick: function () {
+      var who = (r.email || '(no email)') + ', Form ' + r.form;
+      var reason = '';
+      if (!out) {
+        reason = window.prompt('Why leave out ' + who + '? (e.g. fake entry, answers unrelated to roads). This is saved and exported.', 'Fake entry');
+        if (reason === null || !reason.trim()) return;
+      } else if (!window.confirm('Put ' + who + ' back into the analysis?')) return;
+      act({ action: 'setExcluded', form: r.form, id: r.id, exclude: !out, reason: reason }).then(function () {
+        S.flash = who + (out ? ' put back into the analysis.' : ' left out of the analysis.');
+        load();
+      }).catch(function () {});
+    } });
+  }
+
   function renderRespondents(main, res) {
     var all = res.respondents || [];
     var nA = all.filter(function (r) { return r.form === 'A'; }).length, nB = all.length - nA;
@@ -656,13 +677,15 @@
       var rec = S.raw && S.raw.byId[r.form + '|' + r.id];
       var answers = rec ? details('Answers', [h('ul', { class: 'textlist' }, answerLines(rec, S.raw.versions).map(function (t) { return h('li', { text: t }); }))])
         : h('span', { class: 'muted small', text: S.raw ? 'Press Reload answers' : '–' });
-      return ['Form ' + r.form, new Date(r.receivedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }), r.email || '(none)', r.name || '–', statusText(r), answers];
+      return ['Form ' + r.form, new Date(r.receivedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }), r.email || '(none)', r.name || '–', statusText(r), excludeButton(r), answers];
     });
     main.appendChild(panel('Every response', [
       h('div', { class: 'row', style: 'margin-bottom:12px' }, [search, loadBtn]),
       S.raw ? h('p', { class: 'muted small', text: 'Answers as loaded at ' + S.raw.at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + '.' }) : null,
-      shown.length ? table(['Form', 'Received', 'Email', 'Name', 'In the analysis?', 'Answers'], rows) : h('p', { class: 'muted', text: all.length ? 'No response matches.' : 'No responses yet.' })
-    ], 'Oldest first. Each woman counts once in each form: a later response from the same email is kept in the data but left out of the analysis.'));
+      shown.length ? table(['Form', 'Received', 'Email', 'Name', 'In the analysis?', 'Use', 'Answers'], rows) : h('p', { class: 'muted', text: all.length ? 'No response matches.' : 'No responses yet.' })
+    ], 'Oldest first. Each woman counts once in each form: a later response from the same email is kept in the data but left out of the analysis. ' +
+       'Leave out takes one response out of every result on this page (for a fake or nonsense entry) and asks for a reason; Put back undoes it. Nothing is deleted, and the export marks it “excluded” with your reason. ' +
+       'Decide by a rule written down in advance (e.g. not a real person, answers unrelated to roads), not by whether her answers fit, and report how many you left out.'));
 
     // withdrawal on request, as the consent page promises
     var wEmail = h('input', { type: 'email', class: 'inline grow', placeholder: 'Her email address', 'aria-label': 'Email address to remove', autocomplete: 'off' });
@@ -739,26 +762,27 @@
     (d.config.history || []).forEach(function (v) { versions[v.designVersion] = v; });
     var tables = {};
     function add(file, sheet, headers, rows) { tables[file] = { sheet: sheet, headers: headers, rows: rows }; }
-    // the analysis status shown in the dashboard (kept, test, repeat, formA, otherVersion, closed), by record
+    // the analysis status shown in the dashboard (kept, test, excluded, repeat, formA, otherVersion, closed), by record
     var status = {};
     (S.res.respondents || []).forEach(function (p) { status[p.form + '|' + p.id] = p; });
     function st(r) { var p = status[r.form + '|' + r.id]; return p ? p.status : ''; }
+    function why(r) { var p = status[r.form + '|' + r.id]; return p && p.excludedReason !== null && p.excludedReason !== undefined ? p.excludedReason : ''; }
     var byTime = function (x, y) { return x.receivedAt < y.receivedAt ? -1 : x.receivedAt > y.receivedAt ? 1 : 0; };
     d.formA.sort(byTime); d.formB.sort(byTime);
     // Pseudonymised files: answers are linked to a person only through respondentId, and the emails and
     // names sit in one separate file, so every other file can be shared without identifying anyone.
-    add('respondents_by_email', 'Respondents by email (private)', ['form', 'respondentId', 'email', 'name', 'receivedAt', 'test', 'designVersion', 'analysisStatus', 'flags'],
+    add('respondents_by_email', 'Respondents by email (private)', ['form', 'respondentId', 'email', 'name', 'receivedAt', 'test', 'designVersion', 'analysisStatus', 'flags', 'excludedReason'],
       d.formA.concat(d.formB).map(function (r) {
         var p = status[r.form + '|' + r.id];
-        return [r.form, r.id, r.email, r.name, r.receivedAt, r.test, r.designVersion, p ? p.status : '', p ? p.flags : ''];
+        return [r.form, r.id, r.email, r.name, r.receivedAt, r.test, r.designVersion, p ? p.status : '', p ? p.flags : '', why(r)];
       }));
     var aHead = ['respondentId', 'receivedAt', 'formVersion', 'test', 'analysisStatus', 'sameDeviceRepeat', 'durationSec', 'age',
-      'changedAny'].concat(boxes('listAny'), ['listAnyNothing', 'listAnyUnprompted', 'changedSafety', 'storySafety', 'timeSafety'], boxes('listSafety'), ['listSafetyNothing', 'listSafetyUnprompted'], TRAVEL, ['unclear']);
+      'changedAny'].concat(boxes('listAny'), ['listAnyNothing', 'listAnyUnprompted', 'changedSafety', 'storySafety', 'timeSafety'], boxes('listSafety'), ['listSafetyNothing', 'listSafetyUnprompted'], TRAVEL, ['unclear', 'excludedReason']);
     add('formA_respondents', 'Form A responses', aHead, d.formA.map(function (r) {
       var x = r.answers;
       return [r.id, r.receivedAt, r.formVersion, r.test, st(r), r.sameDeviceRepeat, duration(r), x.age, x.changedAny]
         .concat(pad(x.listAny, LIST_MAX), [x.listAnyNothing, unp(x.listAnyUnprompted), x.changedSafety, x.storySafety, x.timeSafety], pad(x.listSafety, LIST_MAX),
-          [x.listSafetyNothing, unp(x.listSafetyUnprompted)], TRAVEL.map(function (k) { return x[k]; }), [x.unclear]);
+          [x.listSafetyNothing, unp(x.listSafetyUnprompted)], TRAVEL.map(function (k) { return x[k]; }), [x.unclear, why(r)]);
     }));
     var long = [];
     d.formA.forEach(function (r) {
@@ -771,11 +795,11 @@
       });
     });
     add('formA_freelists_long', 'Form A list entries', ['respondentId', 'test', 'analysisStatus', 'list', 'positionAsWritten', 'afterPrompt', 'entry', 'normalisedKey', 'code1', 'code1Label', 'code2', 'code2Label'], long);
-    add('formB_respondents', 'Form B responses', ['respondentId', 'receivedAt', 'formVersion', 'test', 'designVersion', 'analysisStatus', 'sameDeviceRepeat', 'sameDeviceFormA', 'durationSec', 'age'].concat(TRAVEL, ['unclearItems', 'missingItems', 'setsSkipped']),
+    add('formB_respondents', 'Form B responses', ['respondentId', 'receivedAt', 'formVersion', 'test', 'designVersion', 'analysisStatus', 'sameDeviceRepeat', 'sameDeviceFormA', 'durationSec', 'age'].concat(TRAVEL, ['unclearItems', 'missingItems', 'setsSkipped', 'excludedReason']),
       d.formB.map(function (r) {
         var x = r.answers;
         return [r.id, r.receivedAt, r.formVersion, r.test, r.designVersion, st(r), r.sameDeviceRepeat, r.sameDeviceFormA, duration(r), x.age].concat(TRAVEL.map(function (k) { return x[k]; }),
-          [x.unclearItems, x.missingItems, r.bws.filter(function (s) { return s.best === null; }).length]);
+          [x.unclearItems, x.missingItems, r.bws.filter(function (s) { return s.best === null; }).length, why(r)]);
       }));
     var choices = [];
     d.formB.forEach(function (r) {

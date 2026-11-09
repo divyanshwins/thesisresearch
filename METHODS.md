@@ -248,6 +248,7 @@ Spearman's ρ (the Pearson correlation of ranks, with ties given their average r
 - **Sensitivity analysis.** Respondents flagged for speed **stay in** the main ranking. The model is re-run without them and the agreement is reported.
 - **Test responses.** Responses sent with `?test=1` are stored but never analysed. The analytics page can include test responses on request, to check that the forms reach the analysis; it then says so in a banner, and the freeze always runs on real responses only.
 - **Respondents tab.** Every stored response is listed by email with the reason it is in or out of the analysis, and its answers can be opened. A withdrawal request is carried out there: every response from that email is deleted.
+- **Left out by hand, with a reason.** On the Respondents tab the researcher can leave one response out of every result (Leave out) and undo it (Put back). It is for responses that are not genuine: a fake or test email, a person outside the sample, answers unrelated to roads. The reason is required, saved, and exported in `excludedReason`; the response stays stored with `analysisStatus = excluded`. A left-out response does not count as that email's first response. Decide by these criteria, not by whether her answers fit the others, and report the number left out and why.
 
 ### M14. Position check ◻ (test) / ✔ (calibrated here)
 - **What is counted.** Choices of most and least by screen position. With randomised order, each position should be chosen about equally often.

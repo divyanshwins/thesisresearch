@@ -345,6 +345,33 @@ for (const kind of ['file', 'blob', 'github']) {
     const res = await b.post({ action: 'results', key: 'k' });
     assert.deepEqual(res.respondents.map((r) => r.email), ['stay@example.org']);
   });
+
+  t('leave out / put back: a response leaves the analysis with a reason, is kept stored, and can return', async () => {
+    const b = fresh(kind);
+    await b.post({ action: 'submitA', payload: { respondentId: uuid(1), answers: { ...elig, email: 'fake@example.org', listSafety: ['x'] } } });
+    await b.post({ action: 'submitA', payload: { respondentId: uuid(2), answers: { ...elig, email: 'fake@example.org', listSafety: ['later'] } } });
+    await b.post({ action: 'submitA', payload: { respondentId: uuid(3), answers: { ...elig, email: 'real@example.org', listSafety: ['y'] } } });
+    assert.equal((await b.post({ action: 'setExcluded', form: 'A', id: uuid(1), exclude: true, reason: 'Fake' })).ok, false, 'needs the researcher key');
+    assert.match((await b.post({ action: 'setExcluded', key: 'k', form: 'A', id: uuid(1), exclude: true, reason: ' ' })).error, /reason/);
+    assert.match((await b.post({ action: 'setExcluded', key: 'k', form: 'A', id: uuid(9), exclude: true, reason: 'Fake' })).error, /No such/);
+    assert.equal((await b.post({ action: 'setExcluded', key: 'k', form: 'A', id: uuid(1), exclude: true, reason: 'Fake entry' })).ok, true);
+    let res = await b.post({ action: 'results', key: 'k' });
+    const st = (r) => r.respondents.map((p) => p.status + (p.excludedReason ? ':' + p.excludedReason : ''));
+    // her first response is left out, so the later one from the same email is no longer a repeat
+    assert.deepEqual(st(res), ['excluded:Fake entry', 'kept', 'kept']);
+    assert.equal(res.formA.n, 2);
+    assert.equal(res.formA.nExcludedByHand, 1);
+    assert.equal(b.count('A'), 3, 'nothing is deleted');
+    assert.equal((await b.post({ action: 'setExcluded', key: 'k', form: 'A', id: uuid(2), exclude: true, reason: 'Fake entry' })).ok, true);
+    res = await b.post({ action: 'results', key: 'k' });
+    assert.deepEqual(st(res), ['excluded:Fake entry', 'excluded:Fake entry', 'kept']);
+    assert.equal(res.formA.n, 1);
+    assert.equal((await b.post({ action: 'setExcluded', key: 'k', form: 'A', id: uuid(1), exclude: false })).ok, true);
+    assert.equal((await b.post({ action: 'setExcluded', key: 'k', form: 'A', id: uuid(2), exclude: false })).ok, true);
+    res = await b.post({ action: 'results', key: 'k' });
+    assert.deepEqual(st(res), ['kept', 'repeat', 'kept']);
+    assert.equal(res.formA.nExcludedByHand, 0);
+  });
 }
 
 // ---------------------------------------------------------------- GitHub-specific behaviour

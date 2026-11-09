@@ -7,19 +7,19 @@
  *
  * Public actions: config (GET), submitA, submitB.
  * Researcher actions (need the researcher key): results, exportData, saveCodes, freeze,
- * unfreeze, setFormA, withdraw.
+ * unfreeze, setFormA, withdraw, setExcluded.
  */
 const crypto = require('crypto');
 const Engine = require('./engine');
 
 const MAX_BODY_CHARS = 200000;
-const RESEARCHER_ACTIONS = ['results', 'exportData', 'saveCodes', 'freeze', 'unfreeze', 'setFormA', 'withdraw'];
+const RESEARCHER_ACTIONS = ['results', 'exportData', 'saveCodes', 'freeze', 'unfreeze', 'setFormA', 'withdraw', 'setExcluded'];
 const DEFAULT_CONFIG = { formAOpen: true, freeze: null, lastDesignVersion: 0 };
 
 function withDefaults(state) {
   const s = state || {};
   const config = Object.assign({}, DEFAULT_CONFIG, s.config || {});
-  return { config, codes: s.codes || [], assignments: s.assignments || [], history: s.history || [] };
+  return { config, codes: s.codes || [], assignments: s.assignments || [], history: s.history || [], excluded: s.excluded || [] };
 }
 
 /**
@@ -49,7 +49,7 @@ function createApp(opts) {
     return { all, state: withDefaults(all.state) };
   }
   function engineData(all, state) {
-    return { formA: all.formA, formB: all.formB, codes: state.codes, assignments: state.assignments, config: state.config };
+    return { formA: all.formA, formB: all.formB, codes: state.codes, assignments: state.assignments, config: state.config, excluded: state.excluded };
   }
 
   async function get(params, meta) {
@@ -89,6 +89,7 @@ function createApp(opts) {
       if (action === 'unfreeze') return await unfreeze(req);
       if (action === 'setFormA') return await setFormA(req);
       if (action === 'withdraw') return await withdraw(req);
+      if (action === 'setExcluded') return await setExcluded(req);
     } catch (err) {
       return { ok: false, error: String(err && err.message ? err.message : err) };
     }
@@ -124,7 +125,7 @@ function createApp(opts) {
   async function exportData() {
     const { all, state } = await loadAll();
     const config = Object.assign({}, state.config, { history: state.history });
-    return { ok: true, formA: all.formA, formB: all.formB, codes: state.codes, assignments: state.assignments, config };
+    return { ok: true, formA: all.formA, formB: all.formB, codes: state.codes, assignments: state.assignments, config, excluded: state.excluded };
   }
 
   async function saveCodes(req) {
@@ -214,6 +215,24 @@ function createApp(opts) {
     if (!list.length) return { ok: false, error: 'No response uses that email address.' };
     const removed = await store.removeResponses(list);
     return { ok: true, removed };
+  }
+
+  /**
+   * Leaves one response out of the analysis (exclude: true, with the researcher's reason) or puts it
+   * back. Nothing is deleted: the response stays stored and is marked "excluded" in exports.
+   */
+  async function setExcluded(req) {
+    const form = req.form === 'B' ? 'B' : req.form === 'A' ? 'A' : null;
+    const id = typeof req.id === 'string' ? req.id : '';
+    if (!form || !/^[A-Za-z0-9_-]{1,64}$/.test(id)) return { ok: false, error: 'Invalid response.' };
+    const reason = String(req.reason || '').trim().slice(0, 200);
+    if (req.exclude === true && !reason) return { ok: false, error: 'Give a reason for leaving it out.' };
+    const [{ state, version }, all] = await Promise.all([readState(), store.readAll()]);
+    if (!(form === 'A' ? all.formA : all.formB).some((r) => r.id === id)) return { ok: false, error: 'No such response.' };
+    state.excluded = state.excluded.filter((x) => !(x.form === form && x.id === id));
+    if (req.exclude === true) state.excluded.push({ form, id, reason, at: new Date().toISOString() });
+    await store.writeState(state, version, (req.exclude === true ? 'Leave out' : 'Put back') + ' response ' + form + '/' + id);
+    return { ok: true, excluded: req.exclude === true };
   }
 
   function publicConfig(cfg) {

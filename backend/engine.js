@@ -876,10 +876,14 @@ var Engine = (function () {
     // Test responses (?test=1) are left out, unless the researcher asks to see them to check the forms.
     // The freeze always runs without them. A repeat from the same email is left out (first one kept).
     var withTest = opts.includeTest === true;
+    // The researcher can leave a response out by hand (e.g. a fake entry), with a reason; it stays stored.
+    // A left-out response does not count as anyone's first response.
+    var excl = { A: {}, B: {} };
+    (data.excluded || []).forEach(function (x) { if (excl[x.form]) excl[x.form][x.id] = x.reason || ''; });
     var allA = (data.formA || []).slice().sort(byTime);
-    var onceA = firstPerPerson(allA);
+    var onceA = firstPerPerson(allA.filter(function (r) { return !(r.id in excl.A); }));
     var statusA = {};
-    allA.forEach(function (r) { statusA[r.id] = r.test && !withTest ? 'test' : onceA.repeat[r.id] ? 'repeat' : 'kept'; });
+    allA.forEach(function (r) { statusA[r.id] = r.test && !withTest ? 'test' : r.id in excl.A ? 'excluded' : onceA.repeat[r.id] ? 'repeat' : 'kept'; });
     var A = allA.filter(function (r) { return statusA[r.id] === 'kept'; });
 
     // --- coding table: distinct entries across both lists ---
@@ -994,6 +998,7 @@ var Engine = (function () {
     var formA = {
       n: A.length, nTest: allA.filter(function (r) { return r.test; }).length,
       nRepeat: allA.filter(function (r) { return statusA[r.id] === 'repeat'; }).length,
+      nExcludedByHand: allA.filter(function (r) { return statusA[r.id] === 'excluded'; }).length,
       sample: sampleProfile(A),
       premise: premise,
       timeSafety: tally(A, 'timeSafety', OPTIONS.timeOfDay, false),
@@ -1016,32 +1021,36 @@ var Engine = (function () {
     var out = { ok: true, generatedAt: new Date(opts.now || Date.now()).toISOString(), includesTest: withTest, formA: formA, formB: null, config: cfg, codes: codes };
     // Form B must come from women who did not answer Form A: matched by email against real Form A responses only
     var emailsA = {};
-    allA.forEach(function (r) { if (r.email && !r.test) emailsA[r.email] = true; });
+    allA.forEach(function (r) { if (r.email && !r.test && !(r.id in excl.A)) emailsA[r.email] = true; });
     var who = {};
-    out.formB = analyseFormB(data.formB || [], cfg.freeze || null, opts, emailsA, who);
+    out.formB = analyseFormB(data.formB || [], cfg.freeze || null, opts, emailsA, who, excl.B);
     // the researcher's list of every stored response, by email, with the reason it is in or out of the analysis
-    out.respondents = allA.map(function (r) { return person(r, statusA[r.id], []); })
-      .concat((data.formB || []).slice().sort(byTime).map(function (r) { return person(r, who[r.id].status, who[r.id].flags); }));
+    out.respondents = allA.map(function (r) { return person(r, statusA[r.id], [], excl.A[r.id]); })
+      .concat((data.formB || []).slice().sort(byTime).map(function (r) { return person(r, who[r.id].status, who[r.id].flags, excl.B[r.id]); }));
     return out;
   }
-  function person(r, status, flags) {
+  function person(r, status, flags, reason) {
     return { form: r.form, id: r.id, receivedAt: r.receivedAt, email: r.email || '', name: r.name || '', test: r.test === true,
-             designVersion: r.designVersion === undefined ? null : r.designVersion, status: status, flags: flags };
+             designVersion: r.designVersion === undefined ? null : r.designVersion, status: status, flags: flags,
+             excluded: reason !== undefined, excludedReason: reason === undefined ? null : reason };
   }
 
   /**
    * who (filled in): record id -> { status, flags }. Status is why a response is in or out of the ranking:
    * 'kept'; 'test' (left out unless tests are included); 'closed' (Form B not open) or 'otherVersion'
    * (another design version); 'repeat' (the same email answered Form B before, in any version);
-   * 'formA' (the same email answered Form A: Form B needs different women).
+   * 'formA' (the same email answered Form A: Form B needs different women); 'excluded' (left out by
+   * the researcher, with a reason).
    */
-  function analyseFormB(allBunsorted, freeze, opts, emailsA, who) {
+  function analyseFormB(allBunsorted, freeze, opts, emailsA, who, exclB) {
+    exclB = exclB || {};
     var withTest = opts.includeTest === true;
     var allB = allBunsorted.slice().sort(byTime);
-    var once = firstPerPerson(allB);
+    var once = firstPerPerson(allB.filter(function (r) { return !(r.id in exclB); }));
     allB.forEach(function (r) {
       var s;
       if (r.test && !withTest) s = 'test';
+      else if (r.id in exclB) s = 'excluded';
       else if (!freeze) s = 'closed';
       else if (r.designVersion !== freeze.designVersion) s = 'otherVersion';
       else if (once.repeat[r.id]) s = 'repeat';
@@ -1057,6 +1066,7 @@ var Engine = (function () {
     fb.nTest = allB.filter(function (r) { return r.test; }).length;
     fb.nOtherVersions = count('otherVersion');
     fb.nRepeat = count('repeat');
+    fb.nExcludedByHand = count('excluded');
     fb.nFormA = count('formA');
     fb.n = B.length;
     fb.nAnswered = B.filter(function (r) { return r.bws.some(function (s) { return s.best !== null; }); }).length;
