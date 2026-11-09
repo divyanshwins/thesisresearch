@@ -7,7 +7,13 @@
  * Vercel bills them: uploads and listings are advanced operations; a read is a simple operation
  * unless it is served from the cache (useCache left on and the same version read before).
  */
-function named(name, message) { const e = new Error(message || name); e.name = name; return e; }
+// Like the SDK: each error is an instance of its own class, the class name is only on the constructor
+// (err.name stays "Error"), and the message starts with "Vercel Blob: ".
+const classes = {};
+function named(name, message) {
+  const C = classes[name] || (classes[name] = ({ [name]: class extends Error {} })[name]);
+  return new C('Vercel Blob: ' + (message || name));
+}
 
 function createBlobFake() {
   const files = new Map();
@@ -24,7 +30,7 @@ function createBlobFake() {
       if (faults.rateLimitNextPut > 0) { faults.rateLimitNextPut--; throw named('BlobServiceRateLimited'); }
       const cur = files.get(pathname);
       if (o.ifMatch !== undefined && (!cur || cur.etag !== o.ifMatch)) throw named('BlobPreconditionFailedError', 'Precondition failed: ETag mismatch.');
-      if (cur && !o.allowOverwrite) throw named('BlobError', 'Vercel Blob: This blob already exists, use `allowOverwrite: true` if you want to overwrite it.');
+      if (cur && !o.allowOverwrite) throw named('BlobError', 'This blob already exists, use `allowOverwrite: true` if you want to overwrite it.');
       const etag = '"e' + (++etagSeq) + '"';
       files.set(pathname, { body: String(body), etag, contentType: o.contentType, cacheControlMaxAge: o.cacheControlMaxAge });
       return { pathname, url: 'https://store.private.blob.vercel-storage.com/' + pathname };
@@ -36,7 +42,8 @@ function createBlobFake() {
       if (o.useCache !== false && f && cached.has(key)) ops.cacheHits++;
       else { ops.simple++; if (f && o.useCache !== false) cached.add(key); }
       if (!f) return null;
-      return { statusCode: 200, stream: new Blob([f.body]).stream(), headers: new Headers(), blob: { pathname, etag: f.etag, contentType: 'application/json' } };
+      // Like the real service, the ETag header of a download is not the value ifMatch accepts (head, put and list give that one).
+      return { statusCode: 200, stream: new Blob([f.body]).stream(), headers: new Headers(), blob: { pathname, etag: 'W/' + f.etag + '-download', contentType: 'application/json' } };
     },
     async head(pathname) {
       ops.simple++;

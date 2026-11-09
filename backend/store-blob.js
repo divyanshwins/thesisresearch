@@ -28,8 +28,17 @@ function blobStore(opts) {
   let lastList = null;                   // { at, blobs }
   let noStateUntil = 0;                  // a missing settings file is not cached by Vercel, so remember it here
 
+  /**
+   * The SDK's error classes (BlobNotFoundError, BlobPreconditionFailedError, …) do not set err.name, which
+   * stays "Error"; the class name is on the constructor. Both are checked, so a plain named error also works.
+   */
+  function errName(err) {
+    if (!err) return '';
+    const c = err.constructor && err.constructor.name;
+    return c && c !== 'Error' ? c : err.name;
+  }
   function explain(err) {
-    const name = err && err.name;
+    const name = errName(err);
     if (name === 'BlobStoreSuspendedError') return new StoreError('The Vercel Blob store is suspended, most likely because this month’s free allowance ran out. Data is safe; it reopens when the allowance resets.', 'blob');
     if (name === 'BlobStoreNotFoundError' || name === 'BlobAccessError') return new StoreError('The Vercel Blob store is not connected to this project, or this deployment cannot reach it.', 'blob');
     if (name === 'BlobServiceRateLimited') return new StoreError('Vercel Blob is busy (rate limited). Try again in a minute.', 'blob');
@@ -42,12 +51,12 @@ function blobStore(opts) {
     return { value: JSON.parse(await text(r)), etag: r.blob.etag };
   }
   async function exists(pathname) {
-    try { await sdk.head(pathname); return true; } catch (e) { if (e && e.name === 'BlobNotFoundError') return false; throw explain(e); }
+    try { await sdk.head(pathname); return true; } catch (e) { if (errName(e) === 'BlobNotFoundError') return false; throw explain(e); }
   }
   /** One retry for a busy service or a brief outage; anything else is reported at once. */
   async function retry(fn) {
     try { return await fn(); } catch (e) {
-      if (e && (e.name === 'BlobServiceRateLimited' || e.name === 'BlobServiceNotAvailable')) { await pause(1500); return fn(); }
+      if (errName(e) === 'BlobServiceRateLimited' || errName(e) === 'BlobServiceNotAvailable') { await pause(1500); return fn(); }
       throw e;
     }
   }
@@ -68,14 +77,30 @@ function blobStore(opts) {
   return {
     kind: 'blob',
 
-    /** fresh: false for the public form settings (read through the cache, so a change shows within a minute). */
+    /**
+     * fresh: false for the public form settings (read through the cache, so a change shows within a minute;
+     * no version, because nothing is written from them).
+     * Otherwise the version for a later conditional write comes from head(), whose ETag is the one ifMatch
+     * accepts; the ETag header of a download is not (writes failed with "ETag mismatch" when it was used).
+     * head() runs before the download: if the file changes in between, the version is the older one and the
+     * write is refused as a conflict, never applied over a change it did not see.
+     */
     async readState(fresh) {
       const cached = fresh === false;
       if (cached && now() < noStateUntil) return { state: null, version: null };
       try {
-        const s = await readJson(STATE_PATH, !cached);
-        if (!s && cached) noStateUntil = now() + 60000;
-        return s ? { state: s.value, version: s.etag } : { state: null, version: null };
+        if (cached) {
+          const s = await readJson(STATE_PATH, false);
+          if (!s) noStateUntil = now() + 60000;
+          return s ? { state: s.value, version: null } : { state: null, version: null };
+        }
+        let version;
+        try { version = (await sdk.head(STATE_PATH)).etag; } catch (e) {
+          if (errName(e) === 'BlobNotFoundError') return { state: null, version: null };
+          throw e;
+        }
+        const s = await readJson(STATE_PATH, true);
+        return s ? { state: s.value, version: version } : { state: null, version: null };
       } catch (e) { throw explain(e); }
     },
 
@@ -88,7 +113,7 @@ function blobStore(opts) {
           ? { ...A, contentType: 'application/json', allowOverwrite: true, ifMatch: version, cacheControlMaxAge: 60 }
           : { ...A, contentType: 'application/json', allowOverwrite: false, cacheControlMaxAge: 60 });
       } catch (e) {
-        if (e && e.name === 'BlobPreconditionFailedError') throw new StoreError('The settings were changed somewhere else at the same moment. Reload and try again.', 'conflict');
+        if (errName(e) === 'BlobPreconditionFailedError') throw new StoreError('The settings were changed somewhere else at the same moment. Reload and try again.', 'conflict');
         if (!version && await exists(STATE_PATH)) throw new StoreError('The settings were changed somewhere else at the same moment. Reload and try again.', 'conflict');
         throw explain(e);
       }
