@@ -346,6 +346,22 @@ for (const kind of ['file', 'blob', 'github']) {
     assert.deepEqual(res.respondents.map((r) => r.email), ['stay@example.org']);
   });
 
+  t('set name: a researcher correction is laid over the record, the stored file is untouched, and it can be cleared', async () => {
+    const b = fresh(kind);
+    await b.post({ action: 'submitA', payload: { respondentId: uuid(1), answers: { ...elig, email: 'a@example.org', listSafety: ['x'] } } });
+    assert.equal((await b.post({ action: 'setName', form: 'A', id: uuid(1), name: 'Asha' })).ok, false, 'needs the researcher key');
+    assert.match((await b.post({ action: 'setName', key: 'k', form: 'A', id: uuid(9), name: 'Asha' })).error, /No such/);
+    assert.equal((await b.post({ action: 'setName', key: 'k', form: 'A', id: uuid(1), name: '  Asha   K ' })).ok, true);
+    let res = await b.post({ action: 'results', key: 'k' });
+    assert.equal(res.respondents[0].name, 'Asha K');
+    const ex = await b.post({ action: 'exportData', key: 'k' });
+    assert.equal(ex.formA[0].name, 'Asha K');
+    assert.equal(ex.formA[0].nameAsWritten, '');
+    assert.equal((await b.post({ action: 'setName', key: 'k', form: 'A', id: uuid(1), name: '' })).ok, true);
+    res = await b.post({ action: 'results', key: 'k' });
+    assert.equal(res.respondents[0].name, '');
+  });
+
   t('leave out / put back: a response leaves the analysis with a reason, is kept stored, and can return', async () => {
     const b = fresh(kind);
     await b.post({ action: 'submitA', payload: { respondentId: uuid(1), answers: { ...elig, email: 'fake@example.org', listSafety: ['x'] } } });

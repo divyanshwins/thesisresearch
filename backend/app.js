@@ -7,19 +7,19 @@
  *
  * Public actions: config (GET), submitA, submitB.
  * Researcher actions (need the researcher key): results, exportData, saveCodes, freeze,
- * unfreeze, setFormA, withdraw, setExcluded.
+ * unfreeze, setFormA, withdraw, setExcluded, setName.
  */
 const crypto = require('crypto');
 const Engine = require('./engine');
 
 const MAX_BODY_CHARS = 200000;
-const RESEARCHER_ACTIONS = ['results', 'exportData', 'saveCodes', 'freeze', 'unfreeze', 'setFormA', 'withdraw', 'setExcluded'];
+const RESEARCHER_ACTIONS = ['results', 'exportData', 'saveCodes', 'freeze', 'unfreeze', 'setFormA', 'withdraw', 'setExcluded', 'setName'];
 const DEFAULT_CONFIG = { formAOpen: true, freeze: null, lastDesignVersion: 0 };
 
 function withDefaults(state) {
   const s = state || {};
   const config = Object.assign({}, DEFAULT_CONFIG, s.config || {});
-  return { config, codes: s.codes || [], assignments: s.assignments || [], history: s.history || [], excluded: s.excluded || [] };
+  return { config, codes: s.codes || [], assignments: s.assignments || [], history: s.history || [], excluded: s.excluded || [], names: s.names || [] };
 }
 
 /**
@@ -46,7 +46,13 @@ function createApp(opts) {
   }
   async function loadAll() {
     const all = await store.readAll();
-    return { all, state: withDefaults(all.state) };
+    const state = withDefaults(all.state);
+    // researcher-set name corrections are laid over the stored records; the stored files stay as written
+    state.names.forEach((n) => {
+      const rec = (n.form === 'B' ? all.formB : all.formA).find((r) => r.id === n.id);
+      if (rec) { rec.nameAsWritten = rec.name || ''; rec.name = n.name; }
+    });
+    return { all, state };
   }
   function engineData(all, state) {
     return { formA: all.formA, formB: all.formB, codes: state.codes, assignments: state.assignments, config: state.config, excluded: state.excluded };
@@ -90,6 +96,7 @@ function createApp(opts) {
       if (action === 'setFormA') return await setFormA(req);
       if (action === 'withdraw') return await withdraw(req);
       if (action === 'setExcluded') return await setExcluded(req);
+      if (action === 'setName') return await setName(req);
     } catch (err) {
       return { ok: false, error: String(err && err.message ? err.message : err) };
     }
@@ -221,6 +228,19 @@ function createApp(opts) {
    * Leaves one response out of the analysis (exclude: true, with the researcher's reason) or puts it
    * back. Nothing is deleted: the response stays stored and is marked "excluded" in exports.
    */
+  async function setName(req) {
+    const form = req.form === 'B' ? 'B' : req.form === 'A' ? 'A' : null;
+    const id = typeof req.id === 'string' ? req.id : '';
+    if (!form || !/^[A-Za-z0-9_-]{1,64}$/.test(id)) return { ok: false, error: 'Invalid response.' };
+    const name = String(req.name || '').replace(/\s+/g, ' ').trim().slice(0, 100);
+    const [{ state, version }, all] = await Promise.all([readState(), store.readAll()]);
+    if (!(form === 'A' ? all.formA : all.formB).some((r) => r.id === id)) return { ok: false, error: 'No such response.' };
+    state.names = state.names.filter((x) => !(x.form === form && x.id === id));
+    if (name) state.names.push({ form, id, name, at: new Date().toISOString() });
+    await store.writeState(state, version, (name ? 'Set name for ' : 'Clear name for ') + form + '/' + id);
+    return { ok: true, name };
+  }
+
   async function setExcluded(req) {
     const form = req.form === 'B' ? 'B' : req.form === 'A' ? 'A' : null;
     const id = typeof req.id === 'string' ? req.id : '';
